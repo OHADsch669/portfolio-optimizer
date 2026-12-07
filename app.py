@@ -605,9 +605,13 @@ with st.sidebar:
         min_cap = int(np.ceil(100 / max(len(tickers), 1) / 5) * 5)       # weights must be able to reach 100%
         min_cap = min(min_cap, 95)
         default_cap = min(100, max(20, 2 * min_cap))   # leaves room to optimize: twice the equal-weight share
-        # key depends on the number of stocks: the slider is rebuilt cleanly when its range changes
-        cap = st.slider("Max weight per stock", min_cap, 100, default_cap, step=5, format="%d%%",
-                        key=f"cap_{len(tickers)}",
+        # key depends on the number of stocks: the slider is rebuilt cleanly when its range changes.
+        # A value the user picked is remembered (and kept inside the new range) instead of being reset.
+        cap_key = f"cap_{len(tickers)}"
+        user_cap = st.session_state.get("cap_user")
+        start_cap = default_cap if user_cap is None else min(100, max(min_cap, user_cap))
+        cap = st.slider("Max weight per stock", min_cap, 100, start_cap, step=5, format="%d%%",
+                        key=cap_key, on_change=lambda: st.session_state.update(cap_user=st.session_state[cap_key]),
                         help="No single stock may get more than this share of the money.") / 100
         use_lw = st.checkbox("Use Ledoit-Wolf covariance", value=True,
                              help="A more stable way to estimate how stocks move together. "
@@ -711,6 +715,28 @@ with tab_build:
     k4.metric("Worst drop", f"{max_dd:.1%}", vs_spy(max_dd - spy_dd),
               help=HELP["max_dd"] + HELP["vs_spy"] + " A smaller drop than the S&P 500 is green.")
 
+    # --- The result in plain words ---------------------------------------------------------
+    ranked = weights_by_ticker[weights_by_ticker > 0.001].sort_values(ascending=False)
+    top = ranked.head(3)
+    parts = [f"**{usd(amount * wt)}** in {names.get(t, t)} ({t})" for t, wt in top.items()]
+    rest = len(ranked) - len(top)
+    split = ", ".join(parts) + (f", and the rest across {rest} other stock{'s' if rest > 1 else ''}" if rest else "")
+    verb = "gained" if port_ret >= 0 else "lost"
+    with st.container(border=True):
+        st.markdown(
+            f"#### 💡 Your result in plain words\n"
+            f"Out of **{usd(amount)}**, this strategy puts {split}.\n\n"
+            f"- **Return:** from {start:%b %Y} to {end:%b %Y}, this mix {verb} about "
+            f"**{abs(port_ret):.0%} a year** on average.\n"
+            f"- **Ups and downs:** in a typical year, the result could easily be about "
+            f"**{port_vol:.0%} better or worse** than that average.\n"
+            f"- **Worst moment:** at its lowest point, {usd(amount)} temporarily fell to "
+            f"**{usd(amount * (1 + max_dd))}** ({max_dd:.0%}).\n"
+            f"- **Return for the risk (Sharpe {port_sharpe:.2f}):** {sharpe_verdict(port_sharpe)}."
+        )
+        st.caption("⚠️ These numbers describe the past, measured on the same data the optimizer learned from, "
+                   "so they look better than real life will. The **Backtest** tab shows a fairer test.")
+
     # --- What the money would have become ------------------------------------------------------
     growth = pd.DataFrame({"Your portfolio": equity * amount, "S&P 500 (SPY)": spy_equity * amount})
     hero_slot.markdown(one_line(hero(tape, hero_chart(growth, amount))), unsafe_allow_html=True)
@@ -737,8 +763,6 @@ with tab_build:
                  "<br>if you had bought this mix at the start and kept it.<br>Dotted line: the same money in the "
                  "S&P 500, for comparison."))
     show(fig, "growth")
-    st.caption("⚠️ Hindsight: the split was chosen using this same period, so the line looks better than real "
-               "life would have been. The **Backtest** tab shows a fair test.")
 
     # --- Stocks the strategy gave no money to: explain it, so it doesn't look like a bug -----------
     # Messages go into one fixed slot: the page keeps the same structure whether or not a message is shown,
@@ -781,6 +805,7 @@ with tab_build:
     with left:
         frontier_note = st.empty()                      # fixed slot, same reason as `notes` above
         fig = go.Figure()
+        frontier = None
         try:
             frontier = compute_frontier(mu, sigma, cap)
             if frontier["volatility"].max() - frontier["volatility"].min() > 1e-4:   # a line, not one point
@@ -811,10 +836,19 @@ with tab_build:
                      "<b>Y axis: return</b><br>The average yearly gain in the period you picked."
                      "<br>Higher = more profit." + relation))
         show(fig, "frontier")
-        st.caption("How to read it: **higher** = more return, **further right** = more risk. "
-                   "The line shows the best return possible for each level of risk. "
-                   "Grey dots are single stocks. Almost all sit below the line, "
-                   "which is why mixing stocks (diversification) pays off.")
+        frontier_text = ("How to read it: **higher** = more return, **further right** = more risk. "
+                         "The line shows the best return possible for each level of risk. Grey dots are single "
+                         "stocks. A dot below the line is beaten by a mix with the same risk, which is why mixing "
+                         "stocks (diversification) pays off.")
+        if frontier is not None and len(frontier):
+            fr = frontier.sort_values("volatility")
+            above = [t for t, v, r in zip(tickers, stock_vol, mu)
+                     if r > np.interp(v, fr["volatility"], fr["return"]) + 1e-4]
+            if above and cap < 1:
+                frontier_text += (f" {', '.join(above)} sit{'s' if len(above) == 1 else ''} above the line because "
+                                  f"the line follows your max weight of {cap:.0%} per stock, while a single "
+                                  "stock puts 100% in one company.")
+        st.caption(frontier_text)
 
     with right:
         alloc = weights_by_ticker[weights_by_ticker > 0.001].sort_values()
@@ -913,29 +947,6 @@ with tab_build:
             "(for example 20% with 10 stocks), both are forced to spread the money and many stocks hit the "
             "ceiling in both. Raise the cap in **Advanced settings** and they pull apart."
         )
-
-    # --- The result in plain words ---------------------------------------------------------
-    ranked = weights_by_ticker[weights_by_ticker > 0.001].sort_values(ascending=False)
-    top = ranked.head(3)
-    parts = [f"**{usd(amount * wt)}** in {names.get(t, t)} ({t})" for t, wt in top.items()]
-    rest = len(ranked) - len(top)
-    split = ", ".join(parts) + (f", and the rest across {rest} other stock{'s' if rest > 1 else ''}" if rest else "")
-    verb = "gained" if port_ret >= 0 else "lost"
-    with st.container(border=True):
-        st.markdown(
-            f"#### 💡 Your result in plain words\n"
-            f"Out of **{usd(amount)}**, this strategy puts {split}.\n\n"
-            f"- **Return:** from {start:%b %Y} to {end:%b %Y}, this mix {verb} about "
-            f"**{abs(port_ret):.0%} a year** on average.\n"
-            f"- **Ups and downs:** in a typical year, the result could easily be about "
-            f"**{port_vol:.0%} better or worse** than that average.\n"
-            f"- **Worst moment:** at its lowest point, {usd(amount)} temporarily fell to "
-            f"**{usd(amount * (1 + max_dd))}** ({max_dd:.0%}).\n"
-            f"- **Return for the risk (Sharpe {port_sharpe:.2f}):** {sharpe_verdict(port_sharpe)}."
-        )
-        st.caption("⚠️ These numbers describe the past, measured on the same data the optimizer learned from, "
-                   "so they look better than real life will. The **Backtest** tab shows a fairer test.")
-
 
 # ---------------------------------------------------------------------------
 # Tab 2 – Stock Explorer
