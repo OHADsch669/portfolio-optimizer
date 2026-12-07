@@ -86,6 +86,8 @@ CSS = f"""
 
 [data-testid="stAppViewContainer"] {{ background: {BG}; }}
 [data-testid="stHeader"] {{ background: transparent; }}
+/* less empty space above the hero: the page starts just under Streamlit's top bar (about 60px) */
+[data-testid="stMainBlockContainer"], .block-container {{ padding-top: 3.75rem; }}
 
 /* menus: black with white text */
 [data-testid="stSidebar"] {{ background: {MENU_BG}; }}
