@@ -160,6 +160,7 @@ div[role="dialog"]:has([data-testid="stPlotlyChart"]) {{ width: 96vw !important;
 .hero-chart-foot {{ margin-top: 10px; }}
 .hero-final {{ font-family: "Space Grotesk", sans-serif; font-size: 2rem; font-weight: 700; color: {MENU_TEXT};
   animation: hero-pop 2.9s ease both; }}
+.hero-caveat {{ margin-top: 12px; font-size: 0.8rem; color: #A1A1AA; }}
 .hero-key-mine {{ color: {MENU_TEXT}; font-weight: 500; }}
 .hero-key-spy {{ color: #A1A1AA; }}
 .hero-grid {{ stroke: #27272A; stroke-width: 1; vector-effect: non-scaling-stroke; }}
