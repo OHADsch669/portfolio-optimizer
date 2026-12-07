@@ -16,6 +16,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import backtest as bt
+import intro
 import optimizer as opt
 import pipeline
 import stats
@@ -273,8 +274,9 @@ def one_line(html: str) -> str:
 
 def hero(tape: str, chart: str = "") -> str:
     """The black opening section: big headline on the left, the growing chart on the right."""
+    delayed = " after-intro" if SHOW_INTRO else ""          # wait for the intro to slide away
     return f"""
-<section class="hero">
+<section class="hero{delayed}">
   {tape}
   <div class="hero-body">
     <div class="hero-text">
@@ -549,6 +551,13 @@ def add_new_stocks(new: list[str], names: pd.Series) -> list[str]:
 # ---------------------------------------------------------------------------
 # Sidebar – settings
 # ---------------------------------------------------------------------------
+
+# Opening screen (trading floor + the system's name), once per visit. Drawn before the data refresh,
+# so it also covers the few seconds of loading.
+SHOW_INTRO = not st.session_state.get("intro_done", False)
+if SHOW_INTRO:
+    st.markdown(one_line(intro.build(last_two_closes(tuple(["SPY"] + DEFAULT_PICK)))), unsafe_allow_html=True)
+    st.session_state["intro_done"] = True
 
 data_is_fresh = refresh_market_data()
 refresh_stock_list()
