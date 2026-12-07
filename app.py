@@ -193,12 +193,13 @@ def last_two_closes(tickers: tuple) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("ticker") if rows else pd.DataFrame()
 
 
-def price_strip(tickers: list[str]) -> None:
-    """A moving strip of last prices and daily changes (green up, red down), like a trading-floor screen."""
+def price_strip(tickers: list[str]) -> str:
+    """A moving strip of last prices and daily changes (green up, red down), like a trading-floor screen.
+    Returns the HTML: it is drawn as a glass bar inside the black hero at the top of the page."""
     order = ["SPY"] + [t for t in tickers if t != "SPY"]
     snap = last_two_closes(tuple(order))
     if snap.empty:
-        return
+        return ""
     items = []
     for t in order:
         if t not in snap.index:
@@ -212,13 +213,78 @@ def price_strip(tickers: list[str]) -> None:
     day = date.fromisoformat(snap["date"].max())
     items_html = "".join(items)
     seconds = max(25, 5 * len(items))                     # same reading speed for long and short lists
-    st.markdown(
-        f'<div class="tape" title="Last close: {day:%b %d, %Y} · hover to pause">'
-        f'<span class="tape-date">Last close {day:%b %d}</span>'
-        f'<div class="tape-window"><div class="tape-track" style="animation-duration:{seconds}s">'
-        f'{items_html}{items_html}</div></div></div>',
-        unsafe_allow_html=True,
-    )
+    return (f'<div class="tape" title="Last close: {day:%b %d, %Y} · hover to pause">'
+            f'<span class="tape-date">Last close {day:%b %d}</span>'
+            f'<div class="tape-window"><div class="tape-track" style="animation-duration:{seconds}s">'
+            f'{items_html}{items_html}</div></div></div>')
+
+
+def hero_chart(growth: pd.DataFrame, amount: float) -> str:
+    """An SVG line chart of the money growing, drawn from left to right when the page opens.
+    White line: your portfolio. Grey line: the same money in the S&P 500."""
+    step = max(1, len(growth) // 160)                     # ~160 points is plenty for a small chart
+    g = growth.iloc[::step]
+    g = pd.concat([g, growth.iloc[[-1]]]) if g.index[-1] != growth.index[-1] else g
+    lo, hi = g.min().min() * 0.95, g.max().max() * 1.03
+    W, H = 600, 300
+
+    def path(col: str) -> str:
+        xs = np.linspace(0, W, len(g))
+        ys = H - (g[col].values - lo) / (hi - lo) * H
+        return " ".join(f"{'L' if i else 'M'}{x:.1f} {y:.1f}" for i, (x, y) in enumerate(zip(xs, ys)))
+
+    mine, spy = g["Your portfolio"], g["S&P 500 (SPY)"]
+    end_y = H - (mine.iloc[-1] - lo) / (hi - lo) * H
+    up = mine.iloc[-1] >= spy.iloc[-1]
+    verdict = ("ahead of" if up else "behind") + " the S&amp;P 500"
+    p_mine, p_spy = path("Your portfolio"), path("S&P 500 (SPY)")
+    grid = "".join(f'<line x1="0" y1="{y}" x2="{W}" y2="{y}" class="hero-grid"/>' for y in (75, 150, 225))
+    return f"""
+<div class="hero-chart">
+  <div class="hero-chart-head">
+    <span>{usd(amount)} invested on {growth.index[0]:%b %Y}</span>
+    <span class="hero-final">{usd(mine.iloc[-1])}</span>
+  </div>
+  <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img"
+       aria-label="Your money grew from {usd(amount)} to {usd(mine.iloc[-1])}, {verdict}">
+    <defs><linearGradient id="hero-fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient></defs>
+    {grid}
+    <path class="hero-area" d="{p_mine} L{W} {H} L0 {H} Z" fill="url(#hero-fade)"/>
+    <path class="hero-line hero-spy" d="{p_spy}" pathLength="1"/>
+    <path class="hero-line hero-mine" d="{p_mine}" pathLength="1"/>
+    <circle class="hero-dot" cx="{W}" cy="{end_y:.1f}" r="6"/>
+  </svg>
+  <div class="hero-chart-foot">
+    <span>{growth.index[0]:%Y}</span>
+    <span><b class="hero-key-mine">━ Your mix</b> &nbsp; <span class="hero-key-spy">━ S&amp;P 500 {usd(spy.iloc[-1])}</span></span>
+    <span>{growth.index[-1]:%Y}</span>
+  </div>
+</div>"""
+
+
+def one_line(html: str) -> str:
+    """Markdown treats indented lines as code and blank lines as breaks, so send HTML as one line."""
+    return " ".join(line.strip() for line in html.splitlines() if line.strip())
+
+
+def hero(tape: str, chart: str = "") -> str:
+    """The black opening section: big headline on the left, the growing chart on the right."""
+    return f"""
+<section class="hero">
+  {tape}
+  <div class="hero-body">
+    <div class="hero-text">
+      <div class="hero-kicker">Portfolio Optimizer</div>
+      <h1 class="hero-title">Split your money.<br>See if it would<br>have worked.</h1>
+      <p class="hero-sub">Pick a few US stocks, choose how to split the money, and get an honest answer
+         in plain words, compared with the S&amp;P 500.</p>
+      <div class="hero-note">🎓 An educational tool. Not investment advice.</div>
+    </div>
+    {chart}
+  </div>
+</section>"""
 
 
 @st.cache_data
@@ -317,6 +383,41 @@ def full_screen(fig: go.Figure) -> None:
                "✥ **Pan**: drag to move around · ➕➖ zoom · 🏠 back to the start. "
                "Close this window to return to the page.")
     st.plotly_chart(big, width="stretch", theme=None, config=theme.FULL_SCREEN_CONFIG)
+
+
+@st.dialog("Stock details", width="large")
+def stock_details(ticker: str, name: str, weight: float, dollars: float, exp_ret: float, vol: float,
+                  risk_share: float, start: str, end: str) -> None:
+    """A side window about one stock in the portfolio: its price next to the S&P 500, and its role in the mix."""
+    st.markdown(f"<div class='stock-head'><span class='stock-name'>{name}</span>"
+                f"<span class='stock-ticker'>{ticker}</span></div>", unsafe_allow_html=True)
+    prices = load_price_history(ticker)
+    prices = prices.loc[start:end].dropna() if not prices.empty else prices
+    if not prices.empty:
+        norm = prices / prices.iloc[0] * 100
+        fig = go.Figure()
+        if "SPY" in norm and ticker != "SPY":
+            fig.add_trace(go.Scatter(x=norm.index, y=norm["SPY"], name="S&P 500", line=dict(color=MUTED, dash="dot"),
+                                     hovertemplate="%{x|%b %d, %Y}<br>S&P 500: %{y:.0f}<extra></extra>"))
+        fig.add_trace(go.Scatter(x=norm.index, y=norm[ticker], name=ticker, line=dict(color=ACCENT, width=2.5),
+                                 hovertemplate="%{x|%b %d, %Y}<br>" + ticker + ": %{y:.0f}<extra></extra>"))
+        fig.update_layout(height=300, margin=dict(t=10, b=10), legend=dict(orientation="h", y=-0.2),
+                          yaxis_title="Value of $100")
+        st.plotly_chart(fig, width="stretch", theme=None, config=theme.PLOTLY_CONFIG)
+    c1, c2 = st.columns(2)
+    c1.metric("Share of your money", f"{weight:.1%}", help=HELP["weight"])
+    c2.metric("In dollars", usd(dollars), help=HELP["amount"])
+    c3, c4 = st.columns(2)
+    c3.metric("Average yearly return", f"{exp_ret:.1%}", help=HELP["exp_return"])
+    c4.metric("Share of the risk", f"{risk_share:.1%}", help=HELP["risk_contrib"])
+    if weight <= 0.001:
+        st.info("The strategy gave this stock no money: adding it would have made this mix worse. "
+                "Equal weight or Risk parity always include every stock.")
+    elif risk_share > weight * 1.3:
+        st.info(f"{ticker} brings more risk than money: {weight:.0%} of the money, but {risk_share:.0%} of the "
+                "ups and downs.")
+    else:
+        st.caption(f"Ups and downs of this stock alone: about {vol:.0%} a year.")
 
 
 def show(fig: go.Figure, name: str) -> None:
@@ -501,11 +602,11 @@ with st.sidebar:
 
 stocks = assets[assets["asset_type"] == "stock"]
 
-price_strip(tickers)
-st.title("Portfolio Optimizer")
-st.markdown("Decide **how to split your money between stocks**, and see whether that split "
-            "would really have worked in the past.")
-st.markdown("**🎓 An educational tool. Not investment advice.**")
+# The hero is drawn first without the chart, so the page never looks empty, and again with the chart
+# once the portfolio has been computed further down.
+tape = price_strip(tickers)
+hero_slot = st.empty()
+hero_slot.markdown(one_line(hero(tape)), unsafe_allow_html=True)
 
 with st.expander("👋 New to investing? How to use this tool in 3 steps", expanded=True):
     g1, g2, g3 = st.columns(3)
@@ -597,6 +698,7 @@ with tab_build:
 
     # --- What the money would have become ------------------------------------------------------
     growth = pd.DataFrame({"Your portfolio": equity * amount, "S&P 500 (SPY)": spy_equity * amount})
+    hero_slot.markdown(one_line(hero(tape, hero_chart(growth, amount))), unsafe_allow_html=True)
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=growth.index, y=growth["S&P 500 (SPY)"], mode="lines", name="S&P 500 (SPY)",
                              line=dict(color=MUTED, width=2, dash="dot"),
@@ -728,7 +830,8 @@ with tab_build:
     st.caption("Hover over a column title to see what it means."
                + (" Stocks at 0% were checked and left out by the strategy (see the note above)."
                   if left_out else ""))
-    st.dataframe(holdings, hide_index=True, width="stretch", column_config={
+    picked = st.dataframe(holdings, hide_index=True, width="stretch", key="holdings_table",
+                          on_select="rerun", selection_mode="single-row", column_config={
         "Ticker": text_col("Ticker", "ticker"),
         "Company": text_col("Company", "company"),
         "Sector": text_col("Sector", "sector"),
@@ -738,6 +841,16 @@ with tab_build:
         "Volatility %": pct_col("Volatility %", "volatility"),
         "Risk contribution %": pct_col("Risk contribution %", "risk_contrib"),
     })
+    # Clicking a row opens a side window about that stock. It opens once per click: the selection stays
+    # in the table, so without this check every later rerun (e.g. a new strategy) would open it again.
+    rows_picked = picked.selection.rows if picked else []
+    choice = holdings.iloc[rows_picked[0]]["Ticker"] if rows_picked else None
+    if choice and choice != st.session_state.get("stock_shown"):
+        i = tickers.index(choice)
+        stock_details(choice, names.get(choice, choice), w[i], w[i] * amount, mu[i], stock_vol[i], rc[i],
+                      str(start), str(end))
+    st.session_state["stock_shown"] = choice
+    st.caption("Tip: click a row to open that stock's details.")
     st.download_button("Download CSV", holdings.to_csv(index=False).encode(),
                        file_name=f"portfolio_{strategy}.csv", mime="text/csv")
 

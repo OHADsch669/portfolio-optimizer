@@ -77,6 +77,7 @@ BAR_STAGGER = "\n".join(
 
 CSS = f"""
 <style>
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap");
 @keyframes fadeIn {{
   from {{ opacity: 0; transform: translateY(8px); }}
   to   {{ opacity: 1; transform: none; }}
@@ -99,15 +100,20 @@ CSS = f"""
 [data-testid="stMetric"] {{
   background: {BG};
   border: 1px solid {BORDER};
-  border-radius: 12px;
-  padding: 14px 18px;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  border-radius: 16px;
+  padding: 18px 22px;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  animation: hero-rise 0.6s cubic-bezier(.2,.7,.2,1) both;
 }}
+[data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"] {{ animation-delay: .08s; }}
+[data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] {{ animation-delay: .16s; }}
+[data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] {{ animation-delay: .24s; }}
 [data-testid="stMetric"]:hover {{
-  transform: translateY(-2px);
+  transform: translateY(-6px);
   border-color: {INK};
-  box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+  box-shadow: 0 18px 40px rgba(0,0,0,0.14);
 }}
+[data-testid="stMetricValue"] {{ font-family: "Space Grotesk", sans-serif; }}
 [data-testid="stMetricValue"] {{ color: {TEXT}; }}
 
 /* date picker (opens from the black sidebar): white numbers on dark, greyed-out days you can't pick */
@@ -124,14 +130,58 @@ CSS = f"""
 /* the full-screen chart window fills almost the whole screen */
 div[role="dialog"]:has([data-testid="stPlotlyChart"]) {{ width: 96vw !important; max-width: 96vw !important; }}
 
-/* moving price strip at the top of the page */
+/* ---------- hero: the black opening section ---------- */
+.hero {{
+  position: relative; overflow: hidden; color: {MENU_TEXT};
+  background: radial-gradient(120% 90% at 78% 40%, #1d1d21 0%, #050505 62%);
+  border-radius: 22px; padding: 18px clamp(18px, 3vw, 40px) 36px; margin: 0 0 18px;
+  font-family: "Inter", "Source Sans Pro", sans-serif;
+}}
+.hero-body {{ display: flex; flex-wrap: wrap; align-items: center; gap: 36px; margin-top: 34px; }}
+.hero-text {{ flex: 1 1 380px; min-width: 0; animation: hero-rise 0.8s cubic-bezier(.2,.7,.2,1) both; }}
+.hero-kicker {{ font-size: 0.8rem; letter-spacing: .18em; text-transform: uppercase; color: #A1A1AA; }}
+.hero .hero-title {{
+  font-family: "Space Grotesk", sans-serif; font-weight: 700; color: {MENU_TEXT};
+  font-size: clamp(2.3rem, 4vw, 3.8rem); line-height: 1.0; letter-spacing: -0.03em;
+  margin: 14px 0 18px; padding: 0;
+}}
+.hero-sub {{ font-size: 1.12rem; line-height: 1.55; color: #D4D4D8; max-width: 520px; margin: 0 0 18px; }}
+.hero-note {{ font-size: 0.85rem; color: #A1A1AA; }}
+@keyframes hero-rise {{ from {{ opacity: 0; transform: translateY(22px); }} to {{ opacity: 1; transform: none; }} }}
+
+/* the chart that grows when the page opens */
+.hero-chart {{ flex: 1 1 380px; min-width: 0; }}
+.hero-chart svg {{ width: 100%; height: 260px; display: block; overflow: visible; }}
+.hero-chart-head, .hero-chart-foot {{ display: flex; justify-content: space-between; align-items: baseline;
+  gap: 12px; font-size: 0.85rem; color: #A1A1AA; }}
+.hero-chart-head {{ margin-bottom: 10px; }}
+.hero-chart-foot {{ margin-top: 10px; }}
+.hero-final {{ font-family: "Space Grotesk", sans-serif; font-size: 2rem; font-weight: 700; color: {MENU_TEXT};
+  animation: hero-pop 2.9s ease both; }}
+.hero-key-mine {{ color: {MENU_TEXT}; font-weight: 500; }}
+.hero-key-spy {{ color: #A1A1AA; }}
+.hero-grid {{ stroke: #27272A; stroke-width: 1; vector-effect: non-scaling-stroke; }}
+.hero-line {{ fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round;
+  stroke-dasharray: 1; animation: hero-draw 2.4s cubic-bezier(.45,.05,.25,1) .3s both; }}
+.hero-mine {{ stroke: {MENU_TEXT}; stroke-width: 3; }}
+.hero-spy {{ stroke: #71717A; stroke-width: 2; }}
+.hero-area {{ animation: hero-wipe 2.4s cubic-bezier(.45,.05,.25,1) .3s both; }}
+.hero-dot {{ fill: {MENU_TEXT}; filter: drop-shadow(0 0 8px rgba(255,255,255,.9));
+  transform-box: fill-box; transform-origin: center; animation: hero-pop 2.9s ease both; }}
+@keyframes hero-draw {{ from {{ stroke-dashoffset: 1; }} to {{ stroke-dashoffset: 0; }} }}
+@keyframes hero-wipe {{ from {{ clip-path: inset(0 100% 0 0); }} to {{ clip-path: inset(0 0 0 0); }} }}
+@keyframes hero-pop {{ 0%, 85% {{ opacity: 0; transform: scale(.6); }} 100% {{ opacity: 1; transform: none; }} }}
+
+/* moving price strip: a glass bar inside the hero */
 .tape {{
-  display: flex; align-items: center; gap: 14px;
-  background: {MENU_BG}; color: {MENU_TEXT};
-  border-radius: 10px; padding: 9px 14px; margin-bottom: 6px;
+  display: flex; align-items: center; gap: 14px; color: {MENU_TEXT};
+  background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16);
+  backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border-radius: 14px; padding: 10px 16px;
   font-size: 0.92rem; white-space: nowrap; overflow: hidden;
 }}
-.tape-date {{ color: #9AA0A6; font-size: 0.8rem; flex-shrink: 0; padding-right: 12px; border-right: 1px solid #333; }}
+.tape-date {{ color: #A1A1AA; font-size: 0.8rem; flex-shrink: 0; padding-right: 12px;
+  border-right: 1px solid rgba(255,255,255,0.18); }}
 .tape-window {{ overflow: hidden; flex: 1;
   mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }}
 .tape-track {{ display: inline-block; animation: tape-scroll linear infinite; }}
@@ -161,6 +211,19 @@ div[role="dialog"]:has([data-testid="stPlotlyChart"]) {{ width: 96vw !important;
 [class*="st-key-chart_drawdown"] .scatterlayer {{ animation: reveal 1.2s cubic-bezier(.3,.7,.3,1) both; }}
 .st-key-chart_correlation .heatmaplayer {{ animation: fade-in 0.6s ease-out both; }}
 
+/* stock details window: slides in from the right, like a side panel */
+[role="dialog"]:has(.stock-head) {{
+  position: fixed !important; top: 0; right: 0; margin: 0 !important;
+  width: min(600px, 100vw) !important; max-width: 100vw !important; height: 100vh; max-height: 100vh;
+  border-radius: 0 !important; overflow-y: auto; box-shadow: -20px 0 60px rgba(0,0,0,.25);
+  background: {BG} !important; z-index: 1000060;
+  animation: slide-in 0.35s cubic-bezier(.2,.7,.2,1) both;
+}}
+@keyframes slide-in {{ from {{ transform: translateX(100%); }} to {{ transform: none; }} }}
+.stock-head {{ display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }}
+.stock-name {{ font-family: "Space Grotesk", sans-serif; font-size: 2rem; font-weight: 700; }}
+.stock-ticker {{ color: {MUTED}; font-size: 1rem; }}
+
 /* tabs: black underline on the active tab */
 [data-baseweb="tab-highlight"] {{ background-color: {INK}; }}
 
@@ -168,6 +231,7 @@ div[role="dialog"]:has([data-testid="stPlotlyChart"]) {{ width: 96vw !important;
   [role="tabpanel"], [data-baseweb="tab-panel"] {{ animation: none; }}
   [data-testid="stMetric"], [data-testid="stMetric"]:hover {{ transition: none; transform: none; }}
   .tape-track {{ animation: none; }}
+  .hero *, [data-testid="stMetric"], [role="dialog"] {{ animation: none !important; }}
   [class*="st-key-chart_"] * {{ animation: none !important; }}
   .tape-window {{ overflow-x: auto; }}
 }}
