@@ -30,7 +30,8 @@ This reproduces a well-known result (DeMiguel, Garlappi & Uppal, 2009): optimize
 2. **Statistics engine** – estimates annualized expected returns and the covariance matrix, with optional Ledoit-Wolf shrinkage to reduce estimation noise.
 3. **Optimizer** – solves a constrained quadratic problem (weights sum to 1, no short selling, max weight per stock) with SLSQP for four strategies: Max Sharpe, Minimum variance, Risk parity and Equal weight. Also traces the efficient frontier.
 4. **Walk-forward backtest** – every month, re-estimates weights using only data available at that time, rebalances with transaction costs, and compares against SPY.
-5. **Dashboard** – interactive Streamlit app: portfolio builder with the efficient frontier, stock explorer, backtest results, risk analysis (sector exposure, risk contributions, correlation heatmap), and an on-demand backtest of the user's own stocks.
+5. **Portfolio check-up** – the user enters the stocks they already own, in dollars, and gets three insights with a traffic light each: which stocks bring most of the risk (risk contributions), how many independent bets the stocks really are (effective number of stocks from the eigenvalues of the correlation matrix, with a clustered heatmap), and sector exposure against the S&P 500. The limits behind every light are shown to the user.
+6. **Dashboard** – interactive Streamlit app: portfolio builder with the efficient frontier, portfolio check-up, stock explorer, backtest results, risk analysis (sector exposure, risk contributions, correlation heatmap), and an on-demand backtest of the user's own stocks.
 
 ## Built for new investors
 
@@ -41,7 +42,7 @@ The main audience is people who are just starting to invest, so the dashboard ex
 - **Comparison with the S&P 500** under every metric (green = better than the index), plus a chart of what the money would have become next to the same money in the S&P 500.
 - **All four strategies side by side** on the user's own stocks, with a short explanation of how they differ.
 - **No silent surprises.** When a strategy gives a stock 0%, a message explains why (for example, it lost money in the period), and the stock still appears in the table.
-- **Help where it's needed.** Metrics, table columns and the axes of the main charts have hover explanations, and a glossary covers the terms.
+- **Help where it's needed.** Metrics, table columns and the axes of the main charts have hover explanations, and a short FAQ with a glossary covers the rest.
 - **Honest framing.** In-sample numbers are labeled as hindsight, and the walk-forward backtest is presented as the fair test.
 
 Design: a black-and-white theme with black menus, a live price strip with daily changes, charts that animate when they update, and a full-screen view with zoom and pan tools.
@@ -63,6 +64,8 @@ portfolio-optimizer/
 │   ├── optimizer.py     # strategies + efficient frontier
 │   ├── backtest.py      # walk-forward backtest
 │   ├── universe.py      # list of US stocks + adding a new stock
+│   ├── diagnosis.py     # portfolio check-up: the three insights and their traffic lights
+│   ├── intro.py         # opening screen (trading floor)
 │   └── theme.py         # colors and chart style
 └── requirements.txt
 ```

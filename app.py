@@ -16,6 +16,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import backtest as bt
+import diagnosis
 import intro
 import optimizer as opt
 import pipeline
@@ -283,7 +284,7 @@ def hero(tape: str, chart: str = "") -> str:
       <div class="hero-kicker">Portfolio Optimizer</div>
       <h1 class="hero-title">Split your money.<br>See if it would<br>have worked.</h1>
       <p class="hero-sub">Pick a few US stocks, choose how to split the money, and get an honest answer
-         in plain words, compared with the S&amp;P 500.</p>
+         in plain words, compared with the S&amp;P 500. Or check the portfolio you already own.</p>
       <div class="hero-note">🎓 An educational tool. Not investment advice.</div>
     </div>
     {chart}
@@ -555,8 +556,9 @@ def add_new_stocks(new: list[str], names: pd.Series) -> list[str]:
 # Opening screen (trading floor + the system's name), once per visit. Drawn before the data refresh,
 # so it also covers the few seconds of loading.
 SHOW_INTRO = not st.session_state.get("intro_done", False)
+intro_slot = st.empty()          # always there, so the elements below keep their place (and the open tab) later
 if SHOW_INTRO:
-    st.markdown(one_line(intro.build(last_two_closes(tuple(["SPY"] + DEFAULT_PICK)))), unsafe_allow_html=True)
+    intro_slot.markdown(one_line(intro.build(last_two_closes(tuple(["SPY"] + DEFAULT_PICK)))), unsafe_allow_html=True)
     st.session_state["intro_done"] = True
 
 data_is_fresh = refresh_market_data()
@@ -575,7 +577,7 @@ with st.sidebar:
         f"① Pick {MIN_STOCKS}-{MAX_STOCKS} stocks", options=list(names.index),
         default=[t for t in DEFAULT_PICK if t in names.index], max_selections=MAX_STOCKS,
         format_func=lambda t: f"{t} · {names.get(t, '')}",
-        placeholder="Type a ticker or company name",
+        placeholder="Type a ticker or company name", key="picked",
         help=f"Search any US-listed stock by ticker or name. Pick {MIN_STOCKS} to {MAX_STOCKS} stocks; "
              "the optimizer splits your money between them. New stocks are downloaded once and saved.",
     )
@@ -590,7 +592,7 @@ with st.sidebar:
 
     amount = st.number_input(
         "② How much would you invest? ($)", min_value=100, max_value=10_000_000, value=DEFAULT_AMOUNT,
-        step=1_000, help="Used only to show the results in dollars. Nothing is bought or sold.")
+        step=1_000, key="amount", help="Used only to show the results in dollars. Nothing is bought or sold.")
     strategy_label = st.radio(
         "③ How should the money be split?", list(STRATEGIES),
         help="Not sure? Start with Equal weight. In our 10-year test it gave the best return for the risk.",
@@ -627,16 +629,14 @@ tape = price_strip(tickers)
 hero_slot = st.empty()
 hero_slot.markdown(one_line(hero(tape)), unsafe_allow_html=True)
 
-with st.expander("👋 New to investing? How to use this tool in 3 steps", expanded=True):
+with st.expander("👋 New here? How to use this tool in 3 steps"):
     g1, g2, g3 = st.columns(3)
     g1.markdown("**① Pick stocks**  \nIn the sidebar, type companies you know, like *Apple* or *Coca-Cola*. "
                 "Choosing several different companies spreads the risk.")
     g2.markdown("**② Choose how to split the money**  \nEach strategy divides your money differently. "
                 "Not sure? Start with *Equal weight*.")
-    g3.markdown("**③ Read the result**  \nThe box below explains in plain words where the money goes and how "
-                "this mix behaved. Then open **Backtest** for a fairer test.")
-    st.caption("Hover over any ⓘ icon or column title for a short explanation. "
-               "All the terms are explained in the **How it works** tab.")
+    g3.markdown("**③ Read the result**  \nThe box below explains it in plain words. Then open **Backtest** "
+                "for a fair test, or **🩺 Check my portfolio** to check what you already own.")
 
 if no_data:
     st.warning(f"No price data found for {', '.join(no_data)}, so it was left out. "
@@ -688,8 +688,9 @@ spy_vol = spy_daily.std() * np.sqrt(stats.TRADING_DAYS)
 spy_sharpe = (spy_ret - rf) / spy_vol
 spy_dd = (spy_equity / spy_equity.cummax() - 1).min()
 
-tab_build, tab_explore, tab_bt, tab_risk, tab_method = st.tabs(
-    ["Portfolio Builder", "Stock Explorer", "Backtest", "Risk Analysis", "How it works"])
+tab_build, tab_check, tab_bt, tab_risk, tab_explore, tab_method = st.tabs(
+    ["Portfolio Builder", "🩺 Check my portfolio", "Backtest", "Risk Analysis", "Stock Explorer", "FAQ"],
+    key="main_tabs")
 
 
 # ---------------------------------------------------------------------------
@@ -698,6 +699,9 @@ tab_build, tab_explore, tab_bt, tab_risk, tab_method = st.tabs(
 
 with tab_build:
     st.subheader(f"{strategy_label} portfolio")
+    if st.session_state.get("loaded_from_check", False):
+        st.success("Loaded the portfolio from your check-up: same stocks, same total. Below is how the chosen "
+                   "strategy would split it.")
     port_ret = opt.portfolio_return(w, mu)
     port_vol = opt.portfolio_volatility(w, sigma)
     port_sharpe = opt.sharpe_ratio(w, mu, sigma, rf)
@@ -752,16 +756,16 @@ with tab_build:
                            showarrow=False, xanchor="left", xshift=6, font=dict(color=color, size=13))
     low = growth.min().min()
     fig.update_yaxes(tickprefix="$", range=[low * 0.9, growth.max().max() * 1.05])
-    fig.update_layout(title=f"In hindsight: what your {usd(amount)} would have become"
-                            "<br><sup>The split was chosen knowing how these stocks did. "
-                            "The Backtest tab shows a fair test.</sup>", height=420,
-                      legend=dict(orientation="h", y=-0.3), margin=dict(r=90))
+    fig.update_layout(height=400, legend=dict(orientation="h", y=-0.3), margin=dict(r=90, t=30))
     axis_help(fig,
               x=("Date", "<b>X axis: time</b><br>The period you picked in the settings."),
               y=("Value of your money",
                  "<b>Y axis: value in dollars</b><br>What your investment would have been worth on each day,"
                  "<br>if you had bought this mix at the start and kept it.<br>Dotted line: the same money in the "
                  "S&P 500, for comparison."))
+    # the title is page text, not a Plotly title, so it wraps on a phone instead of being cut off
+    st.markdown(f"#### In hindsight: what your {usd(amount)} would have become")
+    st.caption("The split was chosen knowing how these stocks did. The **Backtest** tab shows a fair test.")
     show(fig, "growth")
 
     # --- Stocks the strategy gave no money to: explain it, so it doesn't look like a bug -----------
@@ -854,7 +858,8 @@ with tab_build:
         alloc = weights_by_ticker[weights_by_ticker > 0.001].sort_values()
         fig = px.bar(x=alloc.values, y=alloc.index, orientation="h", title=f"Where your {usd(amount)} goes",
                      labels={"x": "Share of your money", "y": ""}, color_discrete_sequence=[ACCENT])
-        fig.update_traces(customdata=alloc.values * amount,
+        fig.update_traces(customdata=alloc.values * amount, text=alloc.values, texttemplate="%{text:.0%}",
+                          textposition="outside", cliponaxis=False,
                           hovertemplate="%{y}: %{x:.1%} of your money ($%{customdata:,.0f})<extra></extra>")
         fig.update_layout(height=480)
         axis_help(pct_axis(fig, y=False),
@@ -869,7 +874,7 @@ with tab_build:
     holdings = pd.DataFrame({
         "Ticker": tickers,
         "Company": stocks.loc[tickers, "name"].values,
-        "Sector": stocks.loc[tickers, "sector"].values,
+        "Sector": stocks.loc[tickers, "sector"].map(diagnosis.normalize_sector).values,
         "Weight %": w * 100,
         "Amount $": [usd(x) for x in w * amount],
         "Exp. return %": mu * 100,
@@ -966,7 +971,7 @@ with tab_explore:
         info = assets.loc[choice]
         st.subheader(f"{info['name']} ({choice})")
         in_portfolio = weights_by_ticker.get(choice, 0.0)
-        st.caption(f"{info['sector']} · "
+        st.caption(f"{diagnosis.normalize_sector(info['sector'])} · "
                    + (f"{in_portfolio:.1%} of your current portfolio" if in_portfolio > 0.001
                       else "not in your current portfolio"))
 
@@ -1056,12 +1061,13 @@ with tab_bt:
 with tab_risk:
     left, right = st.columns(2)
     with left:
-        sectors = (pd.Series(w, index=stocks.loc[tickers, "sector"].values)
+        sectors = (pd.Series(w, index=stocks.loc[tickers, "sector"].map(diagnosis.normalize_sector).values)
                    .groupby(level=0).sum().sort_values())
         sectors = sectors[sectors > 0.001]               # hide sectors with no money in them
         fig = px.bar(x=sectors.values, y=sectors.index, orientation="h", title="Sector exposure",
                      labels={"x": "Weight", "y": ""}, color_discrete_sequence=[ACCENT])
-        fig.update_traces(hovertemplate="%{y}: %{x:.1%} of your money<extra></extra>")
+        fig.update_traces(text=sectors.values, texttemplate="%{text:.0%}", textposition="outside", cliponaxis=False,
+                          hovertemplate="%{y}: %{x:.1%} of your money<extra></extra>")
         axis_help(pct_axis(fig, y=False),
                   x=("Share of your money",
                      "<b>X axis: share of your money</b><br>How much of the total goes into each part of "
@@ -1108,34 +1114,229 @@ with tab_risk:
 
 
 # ---------------------------------------------------------------------------
-# Tab 5 – Methodology
+# Tab – FAQ
 # ---------------------------------------------------------------------------
 
 with tab_method:
-    st.markdown("""
-### What this tool does
-You pick 2 to 20 stocks from any US exchange. The tool decides **how to split money between them** for the best return per unit of risk,
-and tests which allocation method actually works out of sample. It does not predict prices.
+    st.subheader("Questions people ask")
+    FAQ = {
+        "What does this tool do?":
+            "You pick 2 to 20 US stocks. The tool shows **how to split money between them**, tests whether that "
+            "split would really have worked, and can check the portfolio you already own. It does not predict "
+            "prices.",
+        "Which strategy should I pick?":
+            "If you're not sure, **Equal weight**. In the Backtest tab, where each strategy only sees the past, "
+            "the simple equal split is very hard to beat. **Max Sharpe** looks best on paper because it is "
+            "built with hindsight.",
+        "Why does the Portfolio Builder say \"in hindsight\"?":
+            "The split is chosen using the same years it is then measured on, so it knows which stocks did "
+            "well. That flatters the result. The **Backtest** tab is the fair test: every month it re-picks the "
+            f"split using only the previous {bt.LOOKBACK_DAYS // 252} years, with trading costs.",
+        "What does the portfolio check-up look at?":
+            "Three things: which stocks bring most of the risk, how many truly independent bets your stocks "
+            "are, and how your sectors compare with the S&P 500. Each gets a traffic light, and the limits "
+            "behind every light are shown under \"What does this mean?\".",
+        "Where does the data come from?":
+            "Daily prices adjusted for dividends and splits (Yahoo Finance), the 3-month US Treasury rate "
+            "(FRED), and the list of US stocks (NASDAQ Trader). Everything is stored in a SQLite database "
+            "and refreshed automatically.",
+        "How is it calculated?":
+            "Expected returns are yearly historical averages. Risk comes from the covariance of daily "
+            "returns, with Ledoit-Wolf shrinkage to reduce noise. Weights add up to 100%, with no short "
+            "selling and an optional cap per stock, solved with SciPy (SLSQP).",
+        "What are the limits?":
+            "Past results don't predict the future. You pick companies that still exist today, so failed "
+            "ones are missing (survivorship bias), which flatters past results. This is an educational tool "
+            "and **not investment advice**.",
+    }
+    for question, answer in FAQ.items():
+        with st.expander(question):
+            st.markdown(answer)
+    with st.expander("📖 Glossary for beginners"):
+        for term, meaning in GLOSSARY.items():
+            st.markdown(f"**{term}**: {meaning}")
 
-### Pipeline
-1. **Data** – daily adjusted closing prices (yfinance) and the 3-month T-bill rate (FRED), stored in SQLite and updated incrementally.
-   The list of pickable stocks comes from the NASDAQ Trader symbol files; a new stock's full history is downloaded once and saved.
-   All stocks are measured over the same period, starting when the youngest one has data.
-2. **Estimates** – expected returns (annualized historical mean) and the covariance matrix (sample or Ledoit-Wolf shrinkage).
-3. **Optimization** – weights sum to 1, no short selling, optional cap per stock; solved with SLSQP (SciPy).
-4. **Backtest** – walk-forward: every month, weights are re-estimated from the previous two years only, with transaction costs.
 
-### Strategies
-- **Max Sharpe** – highest excess return per unit of risk. Most sensitive to errors in expected returns.
-- **Minimum variance** – lowest possible risk; ignores expected returns.
-- **Risk parity** – every stock contributes the same share of total risk.
-- **Equal weight (1/N)** – the naive benchmark that is notoriously hard to beat.
+# ---------------------------------------------------------------------------
+# Tab – Check my portfolio (a check-up of what the user already owns)
+# ---------------------------------------------------------------------------
 
-### Limitations
-- **Survivorship bias:** you pick stocks that exist today, so companies that failed along the way are missing, which flatters past results.
-- **Expected returns are noisy:** historical averages are weak forecasts; see how Max Sharpe performs out of sample.
-- Results are for analysis and education only and are **not investment advice**.
-""")
-    st.markdown("### Glossary for beginners")
-    for term, meaning in GLOSSARY.items():
-        st.markdown(f"**{term}**: {meaning}")
+CHECK_EXAMPLE = {"AAPL": 3000, "NVDA": 2500, "MSFT": 2000, "GOOGL": 1500, "META": 1000, "JPM": 1000}
+LIGHT_ICON = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
+LIGHT_WORD = {"green": "Looks fine", "yellow": "Worth a look", "red": "Needs attention"}
+CHECK_YEARS = 3
+
+
+def load_into_builder(check_tickers: list[str], total: float) -> None:
+    """Button callback: put the checked portfolio into the sidebar, so nothing has to be typed again."""
+    st.session_state["picked"] = list(check_tickers)
+    st.session_state["amount"] = int(min(max(total, 100), 10_000_000))
+    st.session_state["loaded_from_check"] = True
+
+
+def light_badge(light: str) -> str:
+    return f'<span class="light light-{light}">{LIGHT_ICON[light]} {LIGHT_WORD[light]}</span>'
+
+
+def insight_card(number: int, title: str, light: str, headline: str) -> None:
+    st.markdown(one_line(f"""
+<div class="insight-head">
+  <div class="insight-title">{number}. {title}</div>{light_badge(light)}
+</div>
+<div class="insight-headline">{headline}</div>"""), unsafe_allow_html=True)
+
+
+with tab_check:
+    st.subheader("Check the portfolio you already own")
+    st.caption("Enter the stocks you hold and how many dollars are in each. In a few seconds you get three "
+               "insights about what is really going on in your money.")
+
+    check_tickers = st.multiselect(
+        "Your stocks", options=list(names.index), default=list(CHECK_EXAMPLE), max_selections=MAX_STOCKS,
+        format_func=lambda t: f"{t} · {names.get(t, '')}", placeholder="Type a ticker or company name",
+        key="check_pick", help=f"{MIN_STOCKS} to {MAX_STOCKS} stocks. The example is a typical tech-heavy "
+                               "portfolio: replace it with yours.")
+    new = [t for t in check_tickers if t not in assets.index and t not in failed]
+    if new:
+        failed |= set(add_new_stocks(new, names))
+        assets = load_assets()
+    missing_data = [t for t in check_tickers if t in failed]
+    if missing_data:
+        st.warning(f"No price data found for {', '.join(missing_data)}, so it is left out of the check.")
+    check_tickers = [t for t in check_tickers if t not in failed]
+
+    saved = st.session_state.setdefault("check_amounts", dict(CHECK_EXAMPLE))
+    table = pd.DataFrame({"Stock": check_tickers,
+                          "Company": [names.get(t, t) for t in check_tickers],
+                          "Amount ($)": [float(saved.get(t, 1000)) for t in check_tickers]})
+    edited = st.data_editor(
+        table, hide_index=True, width="stretch", num_rows="fixed",
+        disabled=["Stock", "Company"], key=f"check_editor_{'_'.join(check_tickers)}",
+        column_config={"Amount ($)": st.column_config.NumberColumn(
+            "Amount ($)", min_value=0, step=100, format="$%,.0f",
+            help="How many dollars you have in this stock today. Click a cell to change it.")})
+    saved.update(dict(zip(edited["Stock"], edited["Amount ($)"].fillna(0))))
+    amounts = pd.Series(dict(zip(edited["Stock"], edited["Amount ($)"].fillna(0))), dtype=float)
+    total = amounts.sum()
+    if len(amounts):
+        st.caption(f"Total: **{usd(total)}**")
+
+    problems = []
+    if not MIN_STOCKS <= len(amounts) <= MAX_STOCKS:
+        problems.append(f"Pick {MIN_STOCKS} to {MAX_STOCKS} stocks.")
+    zero = list(amounts[amounts <= 0].index)
+    if zero:
+        problems.append(f"Enter an amount above $0 for {', '.join(zero)}.")
+    for msg in problems:
+        st.error(msg)
+
+    check_key = tuple(amounts.items())
+    if st.button("Diagnose my portfolio", type="primary", disabled=bool(problems)):
+        st.session_state["check_key"] = check_key
+
+    if st.session_state.get("check_key") == check_key and not problems:
+        weights_now = amounts / total
+        names_now = list(amounts.index)
+        check_firsts = first_dates(tuple(names_now))
+        check_start = max(pd.Timestamp(max_date) - pd.DateOffset(years=CHECK_YEARS),
+                          pd.Timestamp(check_firsts.max())).date()
+        check_returns = load_returns(tuple(names_now), str(check_start), str(max_date))
+        years = len(check_returns) / stats.TRADING_DAYS
+        if len(check_returns) < 60:
+            st.warning("Your stocks share less than three months of price history, which is too short to "
+                       "check. Remove the youngest stock and try again.")
+            st.stop()
+        if years < 1:
+            st.warning(f"**{check_firsts.idxmax()}** has less than a year of prices, so these results are "
+                       "less reliable.")
+        check_cov = stats.covariance_matrix(check_returns, method="ledoit_wolf")
+        risk = diagnosis.risk_insight(weights_now, check_cov)
+        spread = diagnosis.diversity_insight(check_returns.corr())
+        mix = diagnosis.sector_insight(weights_now, assets["sector"])
+
+        st.markdown(one_line(f"""
+<div class="checkup">
+  <div class="checkup-title">Your check-up</div>
+  <div class="checkup-row">
+    <div class="checkup-item">{LIGHT_ICON[risk['light']]} Where the risk comes from</div>
+    <div class="checkup-item">{LIGHT_ICON[spread['light']]} How diversified you are</div>
+    <div class="checkup-item">{LIGHT_ICON[mix['light']]} Sector exposure</div>
+  </div>
+  <div class="checkup-note">Measured on daily prices from {check_start:%b %Y} to {max_date:%b %Y}.</div>
+</div>"""), unsafe_allow_html=True)
+
+        # 1 · where the risk comes from
+        with st.container(border=True):
+            insight_card(1, "Where your risk comes from", risk["light"], risk["headline"])
+            comp = pd.DataFrame({"Stock": names_now, "Share of your money": weights_now.values,
+                                 "Share of your risk": risk["rc"][names_now].values})
+            comp = comp.sort_values("Share of your risk", ascending=False).melt(
+                id_vars="Stock", var_name="Measure", value_name="Share")
+            fig = px.bar(comp, x="Stock", y="Share", color="Measure", barmode="group", text="Share",
+                         color_discrete_map={"Share of your money": ACCENT, "Share of your risk": HIGHLIGHT})
+            fig.update_traces(texttemplate="%{text:.0%}", textposition="outside", cliponaxis=False,
+                              hovertemplate="%{x}: %{y:.1%}<extra></extra>")
+            fig.update_layout(height=360, legend=dict(orientation="h", y=-0.2, title=None),
+                              xaxis_title=None, yaxis_title=None, margin=dict(t=30))
+            show(pct_axis(fig, x=False), "check_risk")
+            with st.expander("What does this mean?"):
+                st.markdown(
+                    "Some stocks jump around more than others, and some move together. So the share of the "
+                    "**risk** a stock brings (gold) can be much bigger than the share of the **money** in it "
+                    "(black). When a few stocks bring most of the risk, a bad month for them is a bad month "
+                    f"for you.\n\n**Traffic light:** {diagnosis.risk_threshold_text(len(names_now))}")
+
+        # 2 · how diversified it really is
+        with st.container(border=True):
+            insight_card(2, "How diversified you really are", spread["light"], spread["headline"])
+            order = spread["order"]
+            corr = check_returns.corr().loc[order, order]
+            fig = px.imshow(corr, color_continuous_scale=theme.DIVERGING, zmin=-1, zmax=1, aspect="auto",
+                            text_auto=".2f" if len(order) <= 10 else False)
+            fig.update_traces(hovertemplate="%{y} and %{x}: %{z:.2f}<extra></extra>")
+            fig.update_layout(height=max(320, 28 * len(order) + 120), xaxis_title=None, yaxis_title=None,
+                              margin=dict(t=20))
+            show(fig, "check_corr")
+            with st.expander("What does this mean?"):
+                st.markdown(
+                    "Owning many stocks only helps if they don't all rise and fall together. Each square shows "
+                    "how closely two of your stocks move (1 = always together, 0 = unrelated). Stocks that "
+                    "move together are grouped next to each other, so red blocks are groups that act like "
+                    f"one big bet. Counting those groups, your {len(order)} stocks act like about "
+                    f"**{spread['n_eff']:.1f}** independent ones."
+                    f"\n\n**Traffic light:** {diagnosis.THRESHOLD_TEXT['diversity']}")
+
+        # 3 · sector exposure
+        with st.container(border=True):
+            insight_card(3, "Sector exposure", mix["light"], mix["headline"])
+            sect = mix["table"].reset_index(names="Sector").melt(id_vars="Sector", var_name="Who",
+                                                                  value_name="Share")
+            sect["Label"] = [f"{v:.0%}" if v > 0.0005 else "" for v in sect["Share"]]   # no "0%" clutter
+            fig = px.bar(sect, x="Share", y="Sector", color="Who", orientation="h", barmode="group",
+                         text="Label", color_discrete_map={"Your portfolio": ACCENT, "S&P 500": MUTED},
+                         category_orders={"Who": ["Your portfolio", "S&P 500"]})
+            fig.update_traces(textposition="outside", cliponaxis=False,
+                              hovertemplate="%{y}: %{x:.1%}<extra></extra>")
+            fig.update_layout(height=max(360, 34 * len(mix["table"]) + 100),
+                              legend=dict(orientation="h", y=-0.15, title=None), xaxis_title=None,
+                              yaxis_title=None, margin=dict(r=40, t=20))
+            show(pct_axis(fig, y=False), "check_sectors")
+            notes_text = ""
+            if mix["missing"]:
+                notes_text += f" You have nothing in {', '.join(mix['missing'])}."
+            if mix["fund_share"] > 0:
+                notes_text += (f" {mix['fund_share']:.0%} is in funds or stocks without a single sector, "
+                               "which is left out of the comparison.")
+            with st.expander("What does this mean?"):
+                st.markdown(
+                    "Companies in the same part of the economy tend to rise and fall together: when "
+                    "technology has a bad year, most tech stocks do. The grey bars show how the S&P 500 is "
+                    f"split (as of {diagnosis.SP500_AS_OF}), as a neutral yardstick." + notes_text
+                    + f"\n\n**Traffic light:** {diagnosis.THRESHOLD_TEXT['sector']}")
+
+        st.button("See how this portfolio could be improved →", on_click=load_into_builder,
+                  args=(names_now, total))
+        if st.session_state.pop("loaded_from_check", False):
+            st.success("Done: your stocks and total are now in the sidebar. Open the **Portfolio Builder** tab "
+                       "(first tab, at the top) to see how they could be split.")
+        st.caption("Based on historical data. Not investment advice.")

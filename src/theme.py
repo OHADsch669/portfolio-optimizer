@@ -227,6 +227,27 @@ div[role="dialog"]:has([data-testid="stPlotlyChart"]) {{ width: 96vw !important;
 .stock-name {{ font-family: "Space Grotesk", sans-serif; font-size: 2rem; font-weight: 700; }}
 .stock-ticker {{ color: {MUTED}; font-size: 1rem; }}
 
+/* portfolio check-up: summary strip and insight cards */
+.checkup {{ background: {MENU_BG}; color: {MENU_TEXT}; border-radius: 16px; padding: 18px 22px; margin: 8px 0 14px; }}
+.checkup-title {{ font-family: "Space Grotesk", sans-serif; font-size: 1.35rem; font-weight: 700; margin-bottom: 10px; }}
+.checkup-row {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+.checkup-item {{ background: {MENU_SURFACE}; border-radius: 999px; padding: 6px 14px; font-size: .95rem; }}
+.checkup-note {{ color: #B8BCC2; font-size: .8rem; margin-top: 10px; }}
+.insight-head {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }}
+.insight-title {{ color: {MUTED}; font-size: .85rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }}
+.insight-headline {{ font-family: "Space Grotesk", sans-serif; font-size: 1.45rem; font-weight: 700; line-height: 1.25; margin: 6px 0 4px; }}
+.light {{ border-radius: 999px; padding: 3px 12px; font-size: .82rem; font-weight: 600; white-space: nowrap; }}
+.light-green {{ background: #E6F6EC; color: {GREEN}; }}
+.light-yellow {{ background: #FEF5DC; color: #9A6B00; }}
+.light-red {{ background: #FDECEA; color: {RED}; }}
+
+/* phones: smaller hero title and tighter page edges */
+@media (max-width: 640px) {{
+  [data-testid="stMainBlockContainer"], .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
+  .insight-headline {{ font-size: 1.15rem; }}
+  .modebar-container {{ display: none; }}      /* chart toolbar covers the chart on a small screen */
+}}
+
 /* tabs: black underline on the active tab */
 [data-baseweb="tab-highlight"] {{ background-color: {INK}; }}
 
