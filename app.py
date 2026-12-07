@@ -560,6 +560,10 @@ if SHOW_INTRO:
     st.session_state["intro_done"] = True
 
 data_is_fresh = refresh_market_data()
+if SHOW_INTRO:
+    # the intro read the closing prices before this refresh: drop that cached copy, so the price strip
+    # shows the newest prices and not the ones from before the update
+    last_two_closes.clear()
 refresh_stock_list()
 names = load_universe()
 max_date = last_price_date()
