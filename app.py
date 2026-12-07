@@ -242,7 +242,7 @@ def hero_chart(growth: pd.DataFrame, amount: float) -> str:
     return f"""
 <div class="hero-chart">
   <div class="hero-chart-head">
-    <span>{usd(amount)} invested on {growth.index[0]:%b %Y}</span>
+    <span>{usd(amount)} from {growth.index[0]:%b %Y}, in hindsight</span>
     <span class="hero-final">{usd(mine.iloc[-1])}</span>
   </div>
   <svg viewBox="0 0 {W} {H}" preserveAspectRatio="none" role="img"
@@ -261,6 +261,8 @@ def hero_chart(growth: pd.DataFrame, amount: float) -> str:
     <span><b class="hero-key-mine">━ Your mix</b> &nbsp; <span class="hero-key-spy">━ S&amp;P 500 {usd(spy.iloc[-1])}</span></span>
     <span>{growth.index[-1]:%Y}</span>
   </div>
+  <div class="hero-caveat">Hindsight: the split was picked knowing how these stocks did.
+     The Backtest tab shows a fair test.</div>
 </div>"""
 
 
@@ -711,7 +713,9 @@ with tab_build:
                            showarrow=False, xanchor="left", xshift=6, font=dict(color=color, size=13))
     low = growth.min().min()
     fig.update_yaxes(tickprefix="$", range=[low * 0.9, growth.max().max() * 1.05])
-    fig.update_layout(title=f"What your {usd(amount)} would have become", height=420,
+    fig.update_layout(title=f"In hindsight: what your {usd(amount)} would have become"
+                            "<br><sup>The split was chosen knowing how these stocks did. "
+                            "The Backtest tab shows a fair test.</sup>", height=420,
                       legend=dict(orientation="h", y=-0.3), margin=dict(r=90))
     axis_help(fig,
               x=("Date", "<b>X axis: time</b><br>The period you picked in the settings."),
