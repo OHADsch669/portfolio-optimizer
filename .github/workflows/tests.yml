@@ -1,0 +1,28 @@
+# CI pipeline: on every push and pull request, GitHub starts a clean machine,
+# installs the project and runs all the tests in tests/.
+# A red X on a pull request means something broke, before it reaches the live app.
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install libraries
+        run: pip install -r requirements.txt pytest
+
+      - name: Run the tests
+        run: pytest -v
